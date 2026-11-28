@@ -651,6 +651,7 @@ destroy_tmp_hashtables() {
     Log "debug" "destroy_tmp_hashtables OK"
 }
 
+
 load_tmp_fw_ip_hashtable() {
     while read -r status i; do
         if [ "$status" = "grantedhost" ]; then
@@ -699,26 +700,75 @@ load_tmp_nat_11_hashtable() {
     Log "debug" "load_tmp_nat_11_hashtable OK"
 }
 
-load_tmp_lan_operator_hashtable() {
+filter_unique_networks() {
+    local network
+    local -A seen
+
     while read -r network; do
-            ipset add fw_lan_operator_ips.tmp "$network"
-    done < "$confdir"/"$lan_operator_file"
-    Log "debug" "load_tmp_lan_opertor_hashtable OK"
+        [[ -z $network ]] && continue
+        [[ $network =~ ^[[:space:]]*# ]] && continue
+
+        [[ -v 'seen[$network]' ]] && continue
+        seen["$network"]=1
+
+        printf '%s\n' "$network"
+    done
+}
+
+load_ipset_from_file() {
+    local set_name=$1
+    local file=$2
+    local network
+
+    while read -r network; do
+        if ipset add "$set_name" "$network"; then
+            Log "debug" "Added '$network' to ipset '$set_name' OK"
+        else
+            Log "warning" "Failed to add '$network' to ipset '$set_name'"
+        fi
+    done < <(
+        filter_unique_networks < "$file"
+    )
+}
+
+load_tmp_lan_operator_hashtable() {
+  load_ipset_from_file \
+    "fw_lan_operator_ips.tmp" \
+    "$confdir/$lan_operator_file"
 }
 
 load_tmp_wan_operator_hashtable() {
-    while read -r network; do
-            ipset add fw_wan_operator_ips.tmp "$network"
-    done < "$confdir"/"$wan_operator_file"
-    Log "debug" "load_tmp_wan_opertor_hashtable OK"
+  load_ipset_from_file \
+    "fw_wan_operator_ips.tmp" \
+    "$confdir/$wan_operator_file"
 }
 
 load_tmp_blacklist_hashtable() {
-    while read -r network; do
-            ipset add fw_permanent_blacklist.tmp "$network"
-    done < "$confdir"/"$blacklist_file"
-    Log "debug" "load_permanent_blacklist_tmp_hashtable OK"
+  load_ipset_from_file \
+    "fw_permanent_blacklist.tmp" \
+    "$confdir"/"$blacklist_file"
 }
+
+#load_tmp_lan_operator_hashtable() {
+#    while read -r network; do
+#            ipset add fw_lan_operator_ips.tmp "$network"
+#    done < "$confdir"/"$lan_operator_file"
+#    Log "debug" "load_tmp_lan_opertor_hashtable OK"
+#}
+
+#load_tmp_wan_operator_hashtable() {
+#    while read -r network; do
+#            ipset add fw_wan_operator_ips.tmp "$network"
+#    done < "$confdir"/"$wan_operator_file"
+#    Log "debug" "load_tmp_wan_opertor_hashtable OK"
+#}
+
+#load_tmp_blacklist_hashtable() {
+#    while read -r network; do
+#            ipset add fw_permanent_blacklist.tmp "$network"
+#    done < "$confdir"/"$blacklist_file"
+#    Log "debug" "load_permanent_blacklist_tmp_hashtable OK"
+#}
 
 load_tmp_lan_banned_dst_ports_hashtable() {
     while read -r ports; do
