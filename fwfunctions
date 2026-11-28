@@ -905,16 +905,16 @@ firewall_up() {
     #iptables -A INPUT -i "$LAN" -m set --match-set fw_warned_hosts src -m set --match-set fw_denied_hosts src -p tcp --dport 3128 -j ACCEPT
 
     # Allow for remote service operator
-    iptables -A INPUT -i "$WAN" -p tcp --dport 222 -m set --match-set fw_wan_operator_ips src -j ACCEPT
+    iptables -A INPUT -i "$WAN" -p tcp --dport "${SSH_PORT:-22}" -m set --match-set fw_wan_operator_ips src -j ACCEPT
 
     # Allow for local service operator
-    iptables -A INPUT -i "$LAN" -p tcp --dport 222 -m set --match-set fw_lan_operator_ips src -j ACCEPT
+    iptables -A INPUT -i "$LAN" -p tcp --dport "${SSH_PORT:-22}" -m set --match-set fw_lan_operator_ips src -j ACCEPT
 
     # Allow for log server
-    iptables -A INPUT -i "$LAN" -p tcp --dport 222 -s "$log_backup_server_ip" -j ACCEPT
+    iptables -A INPUT -i "$LAN" -p tcp --dport "${SSH_PORT:-22}" -s "$log_backup_server_ip" -j ACCEPT
 
     # Allow for lms get statistic proces
-    iptables -A INPUT -i "$WAN" -p tcp --dport 222 -s "$lms_ip" -j ACCEPT
+    iptables -A INPUT -i "$WAN" -p tcp --dport "${SSH_PORT:-22}" -s "$lms_ip" -j ACCEPT
 
     # Honeypot
     iptables -A INPUT -i "$WAN" -p tcp --match multiport --dport 22,80,443,3306 -j SET --add-set fw_time_blacklist src
