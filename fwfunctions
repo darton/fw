@@ -296,7 +296,7 @@ dhcpd_cmd() {
     esac
 }
 
-get_counters() {
+get_counters_old() {
     mapfile -t CO < <(iptables -t mangle -w 2 -nL FORWARD | awk '/COUNTERSOUT/{print $1}')
     mapfile -t CI < <(iptables -t mangle -w 2 -nL FORWARD | awk '/COUNTERSIN/{print $1}')
 
@@ -315,6 +315,98 @@ get_counters() {
               done | sort -V) \
         | grep -v " 0 0"
     fi
+}
+
+get_counters() {
+    local dump parsed rc
+
+    dump=$(/sbin/iptables-save -t mangle -c)
+    rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$dump" ]; then
+        echo "iptables-save failed (rc=$rc)" >&2
+        return 1
+    fi
+
+    parsed=$(printf '%s\n' "$dump" | awk '
+        /^\[/ {
+            line = $0
+            nf = split(line, f, " ")
+
+            counters = f[1]
+            gsub(/^\[|\]$/, "", counters)
+            split(counters, c, ":")
+            bytes = c[2] + 0
+
+            chain = ""
+            for (i = 2; i < nf; i++) {
+                if (f[i] == "-A") { chain = f[i+1]; break }
+            }
+
+            if (chain == "FORWARD") {
+                for (i = 2; i < nf; i++) {
+                    if (f[i] == "-j" || f[i] == "-g") {
+                        t = f[i+1]
+                        if (t ~ /^COUNTERSOUT/) co[t] = 1
+                        if (t ~ /^COUNTERSIN/)  ci[t] = 1
+                        break
+                    }
+                }
+                next
+            }
+
+            if (chain != "") {
+                n = ++cnt[chain]
+                ch_bytes[chain, n] = bytes
+                ch_line[chain, n]  = line
+            }
+        }
+
+        END {
+            for (ch in co) {
+                for (i = 1; i <= cnt[ch]; i++) {
+                    nf = split(ch_line[ch, i], f, " ")
+                    ip = ""
+                    for (j = 2; j < nf; j++) {
+                        if (f[j] == "-s") { ip = f[j+1]; break }
+                    }
+                    sub(/\/32$/, "", ip)
+                    if (ip != "" && ip != "0.0.0.0" && ip !~ /\//) {
+                        out[ip] += ch_bytes[ch, i]
+                    }
+                }
+            }
+
+            for (ch in ci) {
+                for (i = 1; i <= cnt[ch]; i++) {
+                    nf = split(ch_line[ch, i], f, " ")
+                    ip = ""
+                    for (j = 2; j < nf; j++) {
+                        if (f[j] == "-d") { ip = f[j+1]; break }
+                    }
+                    sub(/\/32$/, "", ip)
+                    if (ip != "" && ip != "0.0.0.0" && ip !~ /\//) {
+                        inb[ip] += ch_bytes[ch, i]
+                    }
+                }
+            }
+
+            for (ip in out) {
+                o = out[ip] + 0
+                i = inb[ip] + 0
+                if (!(o == 0 && i == 0)) printf "%s %s %s\n", ip, o, i
+                delete inb[ip]
+            }
+            for (ip in inb) {
+                i = inb[ip] + 0
+                if (i != 0) printf "%s 0 %s\n", ip, i
+            }
+        }
+    ' | LC_ALL=C sort -k1,1)
+
+    [ -n "$parsed" ] || return 0
+
+#    /sbin/iptables -t mangle -w 2 -Z || return 1
+    printf '%s\n' "$parsed"
 }
 
 shaper_cmd() {
