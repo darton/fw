@@ -405,7 +405,7 @@ get_counters() {
 
     [ -n "$parsed" ] || return 0
 
-#    /sbin/iptables -t mangle -w 2 -Z || return 1
+    /sbin/iptables -t mangle -w 2 -Z || return 1
     printf '%s\n' "$parsed"
 }
 
